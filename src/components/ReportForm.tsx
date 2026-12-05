@@ -7,6 +7,8 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'error';
 type IdentifierMode = 'phone' | 'upi' | 'qr';
 
 const FRAUD_TYPES: FraudType[] = ['fake_product', 'payment_scam', 'phishing', 'impersonation', 'other'];
+const MIN_DESCRIPTION_LENGTH = 30;
+const MAX_DESCRIPTION_LENGTH = 100;
 const MAX_FILES = 5;
 const MAX_SIZE_MB = 5;
 const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024;
@@ -23,6 +25,7 @@ export function ReportForm() {
   const [uploadError, setUploadError] = useState('');
   const [decodingQr, setDecodingQr] = useState(false);
   const [identifierError, setIdentifierError] = useState('');
+  const [descriptionError, setDescriptionError] = useState('');
   const [state, setState] = useState<SubmitState>('idle');
   const [errorMsg, setErrorMsg] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -93,14 +96,40 @@ export function ReportForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!description.trim()) return;
 
+    const trimmedDescription = description.trim();
     const checked = validateIdentifier(identifier, identifierMode === 'qr' ? 'upi' : identifierMode);
+
+    let hasError = false;
     if (!checked.ok) {
       setIdentifierError(checked.error);
-      return;
+      hasError = true;
+    } else {
+      setIdentifierError('');
     }
-    setIdentifierError('');
+
+    if (trimmedDescription.length < MIN_DESCRIPTION_LENGTH) {
+      setDescriptionError(
+        `Please enter at least ${MIN_DESCRIPTION_LENGTH} characters (${trimmedDescription.length}/${MIN_DESCRIPTION_LENGTH}).`
+      );
+      hasError = true;
+    } else if (trimmedDescription.length > MAX_DESCRIPTION_LENGTH) {
+      setDescriptionError(
+        `Description must be at most ${MAX_DESCRIPTION_LENGTH} characters (${trimmedDescription.length}/${MAX_DESCRIPTION_LENGTH}).`
+      );
+      hasError = true;
+    } else {
+      setDescriptionError('');
+    }
+
+    if (files.length === 0) {
+      setUploadError('Please attach at least one screenshot.');
+      hasError = true;
+    } else {
+      setUploadError('');
+    }
+
+    if (hasError || !checked.ok) return;
 
     setState('submitting');
     setErrorMsg('');
@@ -149,6 +178,8 @@ export function ReportForm() {
       setState('success');
       setIdentifier('');
       setIdentifierError('');
+      setDescriptionError('');
+      setUploadError('');
       setReporterName('');
       setDescription('');
       setAmountLost('');
@@ -275,12 +306,44 @@ export function ReportForm() {
                 </label>
                 <textarea
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    if (descriptionError) setDescriptionError('');
+                  }}
                   placeholder="Describe the fraudulent activity..."
                   required
+                  maxLength={MAX_DESCRIPTION_LENGTH}
                   rows={4}
-                  className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all resize-none"
+                  aria-invalid={!!descriptionError}
+                  aria-describedby={descriptionError ? 'report-description-error' : 'report-description-hint'}
+                  className={`w-full px-4 py-3 rounded-xl border text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:border-transparent transition-all resize-none ${
+                    descriptionError
+                      ? 'border-red-300 focus:ring-red-400'
+                      : 'border-slate-300 focus:ring-emerald-500'
+                  }`}
                 />
+                <div className="flex items-start justify-between gap-2 mt-1.5">
+                  {descriptionError ? (
+                    <p id="report-description-error" className="text-sm text-red-600" role="alert">
+                      {descriptionError}
+                    </p>
+                  ) : (
+                    <p id="report-description-hint" className="text-xs text-slate-500">
+                      {MIN_DESCRIPTION_LENGTH}–{MAX_DESCRIPTION_LENGTH} characters
+                    </p>
+                  )}
+                  <span
+                    className={`text-xs tabular-nums flex-shrink-0 ${
+                      description.trim().length > MAX_DESCRIPTION_LENGTH
+                        ? 'text-red-600 font-medium'
+                        : description.trim().length >= MIN_DESCRIPTION_LENGTH
+                          ? 'text-emerald-600 font-medium'
+                          : 'text-slate-400'
+                    }`}
+                  >
+                    {description.trim().length}/{MAX_DESCRIPTION_LENGTH}
+                  </span>
+                </div>
               </div>
 
               <div className="grid sm:grid-cols-2 gap-4">
@@ -322,16 +385,20 @@ export function ReportForm() {
               {/* Screenshot upload */}
               <div>
                 <label className="block text-sm font-medium text-slate-600 mb-1.5">
-                  Attach Screenshots (optional)
+                  Attach Screenshots <span className="text-red-500">*</span>
                 </label>
                 <div
                   onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-slate-300 rounded-xl p-5 text-center cursor-pointer hover:border-emerald-400 hover:bg-emerald-50/50 transition-all"
+                  className={`border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition-all ${
+                    uploadError && files.length === 0
+                      ? 'border-red-300 hover:border-red-400 bg-red-50/30'
+                      : 'border-slate-300 hover:border-emerald-400 hover:bg-emerald-50/50'
+                  }`}
                 >
                   <UploadCloud className="w-8 h-8 text-slate-400 mx-auto mb-2" />
                   <p className="text-sm text-slate-600 font-medium">Click to upload screenshots</p>
                   <p className="text-xs text-slate-400 mt-1">
-                    Up to {MAX_FILES} images, {MAX_SIZE_MB}MB each — PNG, JPG, etc.
+                    At least 1 image required (up to {MAX_FILES} images, {MAX_SIZE_MB}MB each — PNG, JPG, etc.)
                   </p>
                   <input
                     ref={fileInputRef}
@@ -344,7 +411,7 @@ export function ReportForm() {
                 </div>
 
                 {uploadError && (
-                  <p className="text-xs text-red-500 mt-2">{uploadError}</p>
+                  <p className="text-sm text-red-600 mt-1.5" role="alert">{uploadError}</p>
                 )}
 
                 {files.length > 0 && (
